@@ -505,4 +505,5 @@ Later in the session, AI requests a large search. Forecast shows 92% utilisation
 | Tombstones are cleaned only during compaction events. | Compaction trigger logic. |
 | Compaction is threshold-triggered (automatic at limits) or user-initiated. | Section 6.3 trigger logic. |
 | Sub-agent results are summaries only. | Delegation contract. |
+
 **Core principle:** The context window is a curated, append-only log. All volatility is isolated to Tier 3. File system state lives in the shadow store. Sub-tasks run in disposable contexts. The result is sustained cache hit rates above 80% across sessions of 100+ cycles.
