@@ -1,65 +1,60 @@
 # AI Memory and Context Management
 
-**Cache-Optimised Framework for Long-Running, Token-Efficient Operations**
+**A cache-optimised memory architecture for long-running LLM agents.**
 
-## 1. Three-Tier Prefix Architecture
+Long agent sessions tend to fail in one of two ways. Either the context window fills up with stale tool output, or constant history rewriting destroys the prompt cache and drives up cost. This framework addresses both: history is append-only by default, the AI decides when something is worth removing, and everything it removes stays recoverable during the session.
 
-The system organises context into strict layers to maximise LLM cache hits. Order is non-negotiable.
+> This repository is a design specification. It does not include a reference implementation or benchmark results.
 
-```text
-┌─────────────────────────────────────────────────┐
-│ TIER 1 — STATIC (Permanent cache)               │
-│ System prompt, tool schemas, project constants  │
-│ cache_control: ephemeral                        │
-├─────────────────────────────────────────────────┤
-│ TIER 2 — DEFAULT MEMORY (Partial cache hit)     │
-│ Conversation history, tool outputs, summaries   │
-│ Every entry has a unique ID (e.g., [msg_01])    │
-│ Append-only unless explicitly purged/compacted  │
-├─────────────────────────────────────────────────┤
-│ TIER 3 — VOLATILE (No cache)                    │
-│ Status telemetry and dynamic warnings           │
-│ Rebuilt every cycle                             │
-└─────────────────────────────────────────────────┘
-```
-
-**Cache invariant:** Tier 1 and Tier 2 content is inherently append-only. All passive mutations happen in Tier 3. This ensures the cached prefix grows monotonically. *Exception:* Deliberate physical deletion via `purge` or `compact_context` tools breaks the cache for one cycle but permanently reduces token bloat.
-
-### 1.1 Concurrency Constraint
-
-When the AI issues parallel tool calls, responses may complete in non-deterministic order. The system enforces:
-
-* **Tier 2 ordering:** Parallel tool responses are appended to Tier 2 in completion order, not invocation order.
-
-## 2. ID-Based Default Memory
-
-### 2.1 Universal Retention
-
-Everything stays in memory by default. All user messages, AI responses, and tool outputs inherently append to Tier 2.
-
-### 2.2 Native ID System
-
-To manage this accumulating memory seamlessly, every single block in Tier 2 is assigned a unique, visible ID by the system before injection.
-
-**Example Tier 2 Stream:**
+## How It Works
 
 ```text
-[msg_104] User: Find the auth errors in the logs.
-[tool_call_105] AI -> web_search_agent: { ... }
-[tool_res_106] System: Sub-agent report ...
+┌──────────────────────────────────────────────┐
+│ TIER 1 · STATIC                              │
+│ System prompt, tool schemas, constants       │
+├──────────────────────────────────────────────┤
+│ TIER 2 · DEFAULT MEMORY                      │   purge / compact    ┌─────────┐
+│ Messages, tool outputs, summaries (with IDs) │ ───────────────────▶ │ ARCHIVE │
+│                                              │ ◀─────────────────── │ on disk │
+├──────────────────────────────────────────────┤        recall        └─────────┘
+│ TIER 3 · VOLATILE                            │
+│ Status line and warnings for this turn       │
+└──────────────────────────────────────────────┘
 ```
 
-The AI explicitly references these IDs to manage its memory footprint.
+Tiers 1 and 2 form the cached prefix. Status information that changes every cycle comes after it, so it never invalidates what comes before.
 
-## 3. Context Management Toolset
+## Key Ideas
 
-Memory is managed proactively by the AI using two distinct tools, depending on the severity of the context bloat.
+- **Keep by default.** Every entry has an ID, such as `msg_104`, that the AI can refer to.
+- **Remove deliberately.** The AI clears finished work with `purge` and resets long sessions with `compact_context`.
+- **Keep removals recoverable.** Removed entries go to an archive, and `recall` brings them back.
+- **Delegate heavy reading.** Sub-agents handle web pages and multi-step tasks, then return a structured result with a size cap.
+- **Always leave room to clean up.** Part of the context window is reserved for maintenance, so a full context can still be reduced.
 
-### 3.1 The `purge` Tool (Surgical Cleanup)
+## Tools
 
-Permanently removes specific IDs from the Tier 2 context window and optionally replaces them with a dense summary.
+| Tool | Purpose |
+| --- | --- |
+| `purge` | Remove selected entries and leave a short summary in their place |
+| `recall` | Read an archived entry back into context |
+| `compact_context` | Replace the history with a validated, compacted state |
+| `web_search_agent` | Search the web, read several pages, return a synthesised answer |
+| `summarized_fetch` | Extract specific information from a known URL |
+| `delegate_task` | Hand a multi-step task to an isolated sub-agent |
+| `resume_operation` | Run an operation that was blocked for lack of space |
 
-**Input:**
+## Example
+
+A finished sub-task takes up three entries:
+
+```text
+msg_104        User: Find the auth errors in the logs.
+tool_call_105  AI -> delegate_task: { ... }
+tool_res_106   Sub-agent report ...
+```
+
+The AI calls `purge`:
 
 ```json
 {
@@ -68,161 +63,21 @@ Permanently removes specific IDs from the Tier 2 context window and optionally r
 }
 ```
 
-**Usage Philosophy:**
-The AI should use this tool when a specific sub-task is completed, when large chunks of token-heavy but irrelevant data are present, or when a dead-end path needs to be cleared.
-
-**Cache Warning:** Purging physically modifies the historical prefix, triggering a mandatory cache miss. Therefore, the AI should only use `purge` when the token savings significantly outweigh the temporary cost of rebuilding the cache. It is highly recommended, but ultimately at the AI's discretion.
-
-### 3.2 The `compact_context` Tool (Full Reset)
-
-When the session is extremely long and the context window is nearing its absolute hard limit, surgical purges are no longer sufficient. This tool performs a complete state reset without losing vital project knowledge.
-
-**The 4-Step Compaction Flow:**
-
-1. **Initiation:** This can be triggered in two ways:
-* **By the AI:** Detects critical token limits or severe context bloat and decides to reset.
-* **By the User (UI Trigger):** The user manually initiates a reset from the interface (e.g., when switching to a completely new topic but needing to retain general context).
-    
-*In both cases, a `resume_instruction` is provided (e.g., "We were about to fix the Redis timeout in auth.py. Start by inspecting the retry logic.").*
-
-2. **Background LLM Call:** The system pauses the main orchestrator and makes a separate LLM call. This background process analyses the entire conversation history and generates a dense `CompactedState` JSON. This JSON captures:
-* Project summary & established context.
-* Key decisions made so far.
-* Completed vs. current tasks.
-* Active blockers or errors.
-* Affected files/components.
-
-3. **History Wipe & Injection:** The system permanently wipes the current conversation history (Tier 2). It then injects the generated `CompactedState` JSON followed by the `resume_instruction` as the new, ultra-lean Tier 2 baseline.
-
-4. **Resumption:** The AI resumes its work seamlessly, behaving as if there was no interruption, guided by the fresh state and the new instructions.
-
-## 4. Web Intelligence & Summarized Fetch
-
-The main orchestrator AI does not have direct access to raw web browsing or HTML fetching. Raw web data is notoriously token-heavy. Instead, web interactions are delegated to specialised sub-agents.
-
-**Crucial Rule:** Sub-agent outputs are not artificially truncated by the orchestrator beyond the underlying model or provider limits. However, every sub-agent must return its result through a predictable structured envelope. This allows the orchestrator to identify findings, actions taken, artifacts, unresolved questions, and warnings without relying entirely on free-form prose. A short `agent_commentary` field remains available for interpretation, recommendations, and nuance.
-
-### 4.1 `web_search_agent`
-
-Spawns a sub-agent to search the web, read multiple pages, and return a synthesized answer.
-
-**Input:**
-
-```json
-{
-  "query": "Latest React 18 concurrent rendering best practices",
-  "focus": "Look specifically for performance impacts in large lists."
-}
-```
-
-*(Note: `focus` is optional but highly recommended. If omitted, the sub-agent performs a general search while still returning the standard structured result envelope.)*
-
-### 4.2 `summarized_fetch`
-
-When the AI already has a specific URL, it uses this tool to extract meaning rather than raw markup.
-
-**Input:**
-
-```json
-{
-  "url": "https://api.example.com/v2/docs",
-  "focus": "Extract the authentication headers required for the /users endpoint."
-}
-```
-
-**Behaviour:** A sub-agent fetches the raw HTML/text, processes it according to the requested `focus`, and returns a concise structured result directly to the orchestrator's Tier 2. The result contains a factual summary, key findings, source or artifact references when applicable, unresolved questions, warnings, and an optional free-form `agent_commentary` field.
-
-## 5. Sub-Task Delegation
-
-For complex, multi-step tasks, the AI uses `delegate_task` to keep its own context clean.
-
-**Input:**
-
-```json
-{
-  "tool": "delegate_task",
-  "parameters": {
-    "goal": "Refactor the authentication module to use async/await",
-    "constraints": "Maintain backward compatibility."
-  }
-}
-```
-
-**Delegation Rules:**
-
-* The sub-agent runs in total isolation.
-* Upon completion, it returns a structured result describing its status, summary, findings, actions taken, artifacts, unresolved questions, and warnings.
-* A short `agent_commentary` field may contain free-form interpretation, recommendations, trade-offs, or other useful nuance.
-* The complete structured result is appended directly to the orchestrator's Tier 2.
-
-**Standard Sub-Agent Result Envelope:**
-
-```json
-{
-  "status": "completed",
-  "summary": "Concise factual description of the result.",
-  "findings": [
-    {
-      "finding": "A concrete finding.",
-      "evidence": "Supporting evidence or observation.",
-      "confidence": "high"
-    }
-  ],
-  "actions_taken": [],
-  "artifacts": [],
-  "open_questions": [],
-  "warnings": [],
-  "agent_commentary": "Short free-form interpretation or recommendation."
-}
-```
-
-Fields that are irrelevant to a specific task may be omitted. Task-specific sub-agents may also extend this envelope with fields such as `sources`, `modified_files`, `tests_run`, or `recommended_plan`, while preserving the common top-level structure.
-
-## 6. Token Management & Telemetry
-
-### 6.1 Dynamic Status Line
-
-Tier 3 displays essential telemetry, rebuilt every cycle to keep the AI aware of its limits:
+One short entry remains. The originals can still be recalled by ID:
 
 ```text
-Status: Context: 112,000 / 128,000 (87%) | System Status: Optimal
+[sum_107] (replaces msg_104, tool_call_105, tool_res_106) User requested auth log analysis. Sub-agent found 3 timeout errors related to Redis.
 ```
 
-### 6.2 Context Budget Enforcement
+## Quick Start
 
-Before every model invocation, tool execution, or sub-agent call, the orchestrator verifies that the operation can safely fit within the remaining context capacity.
+To add this design to an existing agent, build it in this order:
 
-The available operation budget is calculated as:
+1. The three tiers, entry IDs, the archive and the budget check
+2. `purge` and `recall`
+3. `compact_context`
+4. Sub-agents
 
-```text
-available_tokens =
-    context_limit
-    - current_context_tokens
-    - reserved_completion_tokens
-    - protocol_overhead_tokens
-    - safety_margin_tokens
-```
+Before you start, read the [provider notes](DESIGN.md#provider-notes). Some models reject requests whose earlier history has changed, and need extra handling.
 
-An operation may begin only when its estimated result size fits within this available budget.
-
-* **Warning Threshold (80%):** Tier 3 warns the AI that context pressure is increasing. The AI should avoid unnecessary context growth and consider using `purge`.
-* **High-Risk Threshold (90%):** Large tool calls and sub-agent operations must use conservative output estimates and an increased safety margin.
-* **Critical Threshold (95%):** High-volume operations are blocked until the AI uses `purge` or `compact_context`.
-* **Insufficient Operation Budget:** An operation is blocked immediately whenever its estimated output cannot safely fit, regardless of the current percentage.
-
-When an operation is blocked, the orchestrator returns a structured notification:
-
-```json
-{
-  "status": "context_budget_exceeded",
-  "pending_operation_id": "op_1842",
-  "current_context_tokens": 108000,
-  "estimated_result_tokens": 10000,
-  "available_operation_tokens": 6000,
-  "required_action": "purge_or_compact"
-}
-```
-
-After the context has been reduced, the original operation may be resumed using its stable operation ID.
-
-The orchestrator enforces capacity limits only. It must not independently delete, reorder, summarize, or mutate Tier 2 entries. Memory cleanup remains deliberate and must occur through the existing `purge` or `compact_context` tools, preserving the architecture's cache stability.
+The full specification, including the agent loop and example settings, is in **[DESIGN.md](DESIGN.md)**.
