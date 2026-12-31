@@ -1,5 +1,3 @@
-[← All skills in llm-skills](../../README.md) · [Agent skill file (SKILL.md)](SKILL.md)
-
 # AI Memory and Context Management
 
 **A cache-optimised memory architecture for long-running LLM agents.**
