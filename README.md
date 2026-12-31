@@ -1,83 +1,48 @@
-# AI Memory and Context Management
+# LLM Skills
 
-**A cache-optimised memory architecture for long-running LLM agents.**
+A collection of prompts, skills and context/memory designs for LLMs and AI agents.
 
-Long agent sessions tend to fail in one of two ways. Either the context window fills up with stale tool output, or constant history rewriting destroys the prompt cache and drives up cost. This framework addresses both: history is append-only by default, the AI decides when something is worth removing, and everything it removes stays recoverable during the session.
+| Skill | What it is | Use it when | Where it runs |
+| --- | --- | --- | --- |
+| [memory-audit](skills/memory-audit/) | Ready-to-paste prompt + `SKILL.md` | You want to review and clean up what an AI assistant remembers about you | Chat assistants with memory (ChatGPT, Claude, etc.) |
+| [memory-context-management](skills/memory-context-management/) | Architecture spec + `SKILL.md` | You are designing or building a long-running LLM agent harness with prompt caching, token budgets and context compaction | Agent orchestrator (your code) |
 
-> This repository is a design specification. It does not include a reference implementation or benchmark results.
+They solve different problems: **memory-audit** cleans up facts an assistant has stored *about you*; **memory-context-management** manages *a model's context window and history* during long agent sessions.
 
-## How It Works
+## How to use
 
-```text
-┌──────────────────────────────────────────────┐
-│ TIER 1 · STATIC                              │
-│ System prompt, tool schemas, constants       │
-├──────────────────────────────────────────────┤
-│ TIER 2 · DEFAULT MEMORY                      │   purge / compact    ┌─────────┐
-│ Messages, tool outputs, summaries (with IDs) │ ───────────────────▶ │ ARCHIVE │
-│                                              │ ◀─────────────────── │ on disk │
-├──────────────────────────────────────────────┤        recall        └─────────┘
-│ TIER 3 · VOLATILE                            │
-│ Status line and warnings for this turn       │
-└──────────────────────────────────────────────┘
+### As a prompt
+
+- **memory-audit:** Open [`skills/memory-audit/SKILL.md`](skills/memory-audit/SKILL.md), copy everything below the frontmatter (from `# Memory Audit and Cleanup` down), set **My language**, and paste it into a new chat with memory turned on. Detailed examples are in [`skills/memory-audit/README.md`](skills/memory-audit/README.md).
+- **memory-context-management:** Read [`skills/memory-context-management/README.md`](skills/memory-context-management/README.md) for the overview and [`skills/memory-context-management/DESIGN.md`](skills/memory-context-management/DESIGN.md) for the full specification.
+
+### As an Agent Skill (`SKILL.md`)
+
+Each folder under `skills/` is a self-contained skill package. Copy the folder you want into your tool's skills directory, for example for Claude Code:
+
+```bash
+# Project-level (only this repo)
+mkdir -p .claude/skills
+cp -r skills/memory-audit .claude/skills/
+
+# Or personal (all projects)
+mkdir -p ~/.claude/skills
+cp -r skills/memory-audit ~/.claude/skills/
 ```
 
-Tiers 1 and 2 form the cached prefix. Status information that changes every cycle comes after it, so it never invalidates what comes before.
+Or install with the `skills` CLI, which discovers `skills/*/SKILL.md`:
 
-## Key Ideas
-
-- **Keep by default.** Every entry has an ID, such as `msg_104`, that the AI can refer to.
-- **Remove deliberately.** The AI clears finished work with `purge` and resets long sessions with `compact_context`.
-- **Keep removals recoverable.** Removed entries go to an archive, and `recall` brings them back.
-- **Delegate heavy reading.** Sub-agents handle web pages and multi-step tasks, then return a structured result with a size cap.
-- **Always leave room to clean up.** Part of the context window is reserved for maintenance, so a full context can still be reduced.
-
-## Tools
-
-| Tool | Purpose |
-| --- | --- |
-| `purge` | Remove selected entries and leave a short summary in their place |
-| `recall` | Read an archived entry back into context |
-| `compact_context` | Replace the history with a validated, compacted state |
-| `web_search_agent` | Search the web, read several pages, return a synthesised answer |
-| `summarized_fetch` | Extract specific information from a known URL |
-| `delegate_task` | Hand a multi-step task to an isolated sub-agent |
-| `resume_operation` | Run an operation that was blocked for lack of space |
-
-## Example
-
-A finished sub-task takes up three entries:
-
-```text
-msg_104        User: Find the auth errors in the logs.
-tool_call_105  AI -> delegate_task: { ... }
-tool_res_106   Sub-agent report ...
+```bash
+npx skills add neuronaline/llm-skills
 ```
 
-The AI calls `purge`:
+> **Note on `memory-context-management`:** This is a design specification for an orchestrator, not a runtime prompt and not a reference implementation. An AI tool loading its `SKILL.md` gets the architecture and rules to design or build with — tools like `purge` and `compact_context` only work if your agent harness implements them. No benchmark results are included yet; the benchmark plan is in `DESIGN.md`.
 
-```json
-{
-  "ids": ["msg_104", "tool_call_105", "tool_res_106"],
-  "summary": "User requested auth log analysis. Sub-agent found 3 timeout errors related to Redis."
-}
-```
+## Background
 
-One short entry remains. The originals can still be recalled by ID:
+- `memory-context-management` was originally published as the standalone `ai-memory-context-management` repository. Its full specification is preserved verbatim in [`skills/memory-context-management/DESIGN.md`](skills/memory-context-management/DESIGN.md) (old root `DESIGN.md` links redirect there).
+- `memory-audit` was merged here from [`neuronaline/memory-audit`](https://github.com/neuronaline/memory-audit) (now archived), with the prompt text unchanged.
 
-```text
-[sum_107] (replaces msg_104, tool_call_105, tool_res_106) User requested auth log analysis. Sub-agent found 3 timeout errors related to Redis.
-```
+## License
 
-## Quick Start
-
-To add this design to an existing agent, build it in this order:
-
-1. The three tiers, entry IDs, the archive and the budget check
-2. `purge` and `recall`
-3. `compact_context`
-4. Sub-agents
-
-Before you start, read the [provider notes](DESIGN.md#provider-notes). Some models reject requests whose earlier history has changed, and need extra handling.
-
-The full specification, including the agent loop and example settings, is in **[DESIGN.md](DESIGN.md)**.
+MIT — see [LICENSE](LICENSE).
