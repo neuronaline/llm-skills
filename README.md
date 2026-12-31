@@ -55,7 +55,7 @@ A cache-optimised memory architecture for long-running LLM agents: three-tier co
 ## Background
 
 - `memory-context-management` was originally published as the standalone `ai-memory-context-management` repository. The old root `DESIGN.md` now links to its new location.
-- `memory-audit` was merged here from [`neuronaline/memory-audit`](https://github.com/neuronaline/memory-audit). The prompt text is unchanged and also kept as a plain, frontmatter-free copy in [`skills/memory-audit/prompt.md`](skills/memory-audit/prompt.md).
+- `memory-audit` was originally published as a standalone repository and merged here unchanged. Its plain, frontmatter-free prompt is in [`skills/memory-audit/prompt.md`](skills/memory-audit/prompt.md).
 
 ## License
 
