@@ -1,48 +1,64 @@
 # LLM Skills
 
-A collection of prompts, skills and context/memory designs for LLMs and AI agents.
+Prompts, skills and context/memory designs for LLMs and AI agents.
 
-| Skill | What it is | Use it when | Where it runs |
-| --- | --- | --- | --- |
-| [memory-audit](skills/memory-audit/) | Ready-to-paste prompt + `SKILL.md` | You want to review and clean up what an AI assistant remembers about you | Chat assistants with memory (ChatGPT, Claude, etc.) |
-| [memory-context-management](skills/memory-context-management/) | Architecture spec + `SKILL.md` | You are designing or building a long-running LLM agent harness with prompt caching, token budgets and context compaction | Agent orchestrator (your code) |
+**Which one do you need?**
+- **"ChatGPT / Claude remembers old projects, stale facts or guesses about me."** → Use **[memory-audit](skills/memory-audit/)**. Paste one prompt into a chat, review the cleanup plan, approve.
+- **"My agent's context window fills up on long tasks, or rewriting history breaks the prompt cache."** → Use **[memory-context-management](skills/memory-context-management/)**. A full architecture spec for building (or improving) an agent's memory system.
 
 They solve different problems: **memory-audit** cleans up facts an assistant has stored *about you*; **memory-context-management** manages *a model's context window and history* during long agent sessions.
 
-## How to use
+## Quick start
 
-### As a prompt
+### 1. Use `memory-audit` as a prompt (no install, ~1 minute)
 
-- **memory-audit:** Open [`skills/memory-audit/SKILL.md`](skills/memory-audit/SKILL.md), copy everything below the frontmatter (from `# Memory Audit and Cleanup` down), set **My language**, and paste it into a new chat with memory turned on. Detailed examples are in [`skills/memory-audit/README.md`](skills/memory-audit/README.md).
-- **memory-context-management:** Read [`skills/memory-context-management/README.md`](skills/memory-context-management/README.md) for the overview and [`skills/memory-context-management/DESIGN.md`](skills/memory-context-management/DESIGN.md) for the full specification.
+1. Open the **[plain prompt (raw text)](https://raw.githubusercontent.com/neuronaline/llm-skills/main/skills/memory-audit/prompt.md)** — it has no frontmatter or extra markup, so you can copy the whole page in one go. (File view: [`prompt.md`](skills/memory-audit/prompt.md).)
+2. Change `**My language:** English` at the top to your language, then paste into a **new chat with memory turned on**.
+3. Read the report, then reply e.g. `apply all` or `all except 2` — nothing changes without your approval.
 
-### As an Agent Skill (`SKILL.md`)
+Full walkthrough, sample output and safety notes: [`skills/memory-audit/README.md`](skills/memory-audit/README.md).
 
-Each folder under `skills/` is a self-contained skill package. Copy the folder you want into your tool's skills directory, for example for Claude Code:
+### 2. Use as Agent Skills (`SKILL.md`)
+
+Works with Claude Code and other tools that load `SKILL.md` packages. From a local clone:
 
 ```bash
-# Project-level (only this repo)
-mkdir -p .claude/skills
-cp -r skills/memory-audit .claude/skills/
+git clone https://github.com/neuronaline/llm-skills.git
+cd llm-skills
 
-# Or personal (all projects)
+# Personal skills (available in all Claude Code projects):
 mkdir -p ~/.claude/skills
 cp -r skills/memory-audit ~/.claude/skills/
+# Also want the agent-memory design reference? Copy it the same way:
+cp -r skills/memory-context-management ~/.claude/skills/
+
+# Or install into a specific project's .claude/skills/ folder instead:
+# cp -r skills/memory-audit /path/to/project/.claude/skills/
 ```
 
-Or install with the `skills` CLI, which discovers `skills/*/SKILL.md`:
+Prefer a CLI? The `skills` CLI discovers `skills/*/SKILL.md` and lets you pick which skill(s) to install interactively:
 
 ```bash
 npx skills add neuronaline/llm-skills
 ```
 
-> **Note on `memory-context-management`:** This is a design specification for an orchestrator, not a runtime prompt and not a reference implementation. An AI tool loading its `SKILL.md` gets the architecture and rules to design or build with — tools like `purge` and `compact_context` only work if your agent harness implements them. No benchmark results are included yet; the benchmark plan is in `DESIGN.md`.
+## About `memory-context-management`
+
+A cache-optimised memory architecture for long-running LLM agents: three-tier context, `purge` / `recall` / `compact_context` maintenance tools, token budgeting and sub-agent delegation.
+
+- **Overview:** [`skills/memory-context-management/README.md`](skills/memory-context-management/README.md)
+- **Full specification:** [`skills/memory-context-management/DESIGN.md`](skills/memory-context-management/DESIGN.md) (rules, schemas, validation, agent loop, provider notes)
+- **Agent skill file:** [`skills/memory-context-management/SKILL.md`](skills/memory-context-management/SKILL.md)
+
+> **Important:** This is a design specification, not a reference implementation or a runtime prompt. Tools like `purge` and `compact_context` only work if your agent harness implements them. Benchmarks have not been run yet (see the benchmark plan in `DESIGN.md`).
 
 ## Background
 
-- `memory-context-management` was originally published as the standalone `ai-memory-context-management` repository. Its full specification is preserved verbatim in [`skills/memory-context-management/DESIGN.md`](skills/memory-context-management/DESIGN.md) (old root `DESIGN.md` links redirect there).
-- `memory-audit` was merged here from [`neuronaline/memory-audit`](https://github.com/neuronaline/memory-audit) (now archived), with the prompt text unchanged.
+- `memory-context-management` was originally published as the standalone `ai-memory-context-management` repository. The old root `DESIGN.md` now links to its new location.
+- `memory-audit` was merged here from [`neuronaline/memory-audit`](https://github.com/neuronaline/memory-audit). The prompt text is unchanged and also kept as a plain, frontmatter-free copy in [`skills/memory-audit/prompt.md`](skills/memory-audit/prompt.md).
 
 ## License
 
 MIT — see [LICENSE](LICENSE).
+
+<!-- Maintainer note: skills/memory-audit/prompt.md is the frontmatter-free copy of skills/memory-audit/SKILL.md. Keep both in sync when editing the prompt. -->

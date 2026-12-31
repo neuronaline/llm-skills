@@ -1,10 +1,12 @@
+[← All skills in llm-skills](../../README.md) · [Agent skill file (SKILL.md)](SKILL.md)
+
 # AI Memory and Context Management
 
 **A cache-optimised memory architecture for long-running LLM agents.**
 
 Long agent sessions tend to fail in one of two ways. Either the context window fills up with stale tool output, or constant history rewriting destroys the prompt cache and drives up cost. This framework addresses both: history is append-only by default, the AI decides when something is worth removing, and everything it removes stays recoverable during the session.
 
-> This repository is a design specification. It does not include a reference implementation or benchmark results.
+> This is a design specification. It does not include a reference implementation or benchmark results.
 
 ## How It Works
 

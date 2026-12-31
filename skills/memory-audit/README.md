@@ -1,3 +1,5 @@
+[← All skills in llm-skills](../../README.md)
+
 # Memory Audit
 
 AI assistants that remember you collect clutter over time: finished projects, duplicates, outdated facts, and guesses saved as if you had said them. The prompt in [SKILL.md](SKILL.md) makes the assistant review its own memory, then clean it up with your approval.
@@ -31,8 +33,8 @@ Entries: 24 before, 21 after (20 if you also delete 4)
 
 ### Option A: Paste as a prompt (simplest)
 
-1. Open [SKILL.md](SKILL.md) and copy everything **below** the `---` frontmatter block (starting at `# Memory Audit and Cleanup`).
-2. Set **My language** at the top.
+1. Open the **[plain prompt (raw text)](https://raw.githubusercontent.com/neuronaline/llm-skills/main/skills/memory-audit/prompt.md)** and copy the whole page in one go. (Or open [`prompt.md`](prompt.md) → **Raw**; [`SKILL.md`](SKILL.md) contains the same prompt below its frontmatter.)
+2. Set **My language** at the top to the language you want replies in.
 3. Paste it into a new chat with memory turned on.
 4. Read the plan and reply, for example:
 
